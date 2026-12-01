@@ -1085,6 +1085,36 @@ def test_bam_interval():
     assert len(x[0][9]) == len(x[0]) == 36
 
 
+def test_bam_interval_name_score_strand():
+    import pysam
+
+    bam_fn = pybedtools.example_filename("x.bam")
+    bt = pybedtools.BedTool(bam_fn)
+    with pysam.AlignmentFile(bam_fn, "rb") as af:
+        for iv, aln in zip(bt[:20], af):
+            assert iv.file_type == "sam"
+            assert iv.name == aln.query_name
+            assert iv.score == str(aln.flag)
+            assert iv.strand == ("-" if aln.is_reverse else "+")
+
+    # Also verify direct SAM list parsing for both forward and reverse reads
+    fwd = pybedtools.create_interval_from_list(
+        ["read_fwd", "0", "chr1", "101", "60", "10M", "*", "0", "0", "ACGTACGTAC", "IIIIIIIIII"]
+    )
+    assert fwd.file_type == "sam"
+    assert fwd.name == "read_fwd"
+    assert fwd.score == "0"
+    assert fwd.strand == "+"
+
+    rev = pybedtools.create_interval_from_list(
+        ["read_rev", "16", "chr1", "101", "60", "10M", "*", "0", "0", "ACGTACGTAC", "IIIIIIIIII"]
+    )
+    assert rev.file_type == "sam"
+    assert rev.name == "read_rev"
+    assert rev.score == "16"
+    assert rev.strand == "-"
+
+
 def test_bam_regression():
     # Regression test:  with extra fields, the first item in x.bam was being
     # parsed as gff (cause not ==13 fields).  This does a check to prevent that
