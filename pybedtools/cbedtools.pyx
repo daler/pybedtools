@@ -51,10 +51,22 @@ import sys
 import subprocess
 from collections import defaultdict
 
+cdef void _set_bed_field(BED *bed, size_t idx, string value):
+    cdef string dot = <string>b"."
+    while bed.fields.size() <= idx:
+        bed.fields.push_back(dot)
+    bed.fields[idx] = value
+    if bed.file_type == <string>b"bed":
+        if idx > 3 and bed.name.empty():
+            bed.name = dot
+        if idx > 4 and bed.score.empty():
+            bed.score = dot
+
+
 cdef dict LOOKUPS = {
-    "gff":  {"chrom": 0, "start": 3, "end": 4, "stop": 4, "strand": 6},
-    "vcf":  {"chrom": 0, "start": 1},
-    "bed":  {"chrom": 0, "start": 1, "end": 2, "stop": 2, "score": 4, "strand": 5}
+    "gff":  {"chrom": 0, "start": 3, "end": 4, "stop": 4, "score": 5, "strand": 6},
+    "vcf":  {"chrom": 0, "start": 1, "score": 5},
+    "bed":  {"chrom": 0, "start": 1, "end": 2, "stop": 2, "name": 3, "score": 4, "strand": 5}
 }
 for ktype, kdict in list(LOOKUPS.items()):
     for k, v in list(kdict.items()):
@@ -352,9 +364,10 @@ cdef class Interval:
             return _pystr(self._bed.strand)
 
         def __set__(self, strand):
+            cdef string val = _cppstr(strand)
             idx = LOOKUPS[self.file_type]["strand"]
-            self._bed.fields[idx] = _cppstr(strand)
-            self._bed.strand = _cppstr(strand)
+            _set_bed_field(self._bed, idx, val)
+            self._bed.strand = val
 
     property length:
         """ the length of the feature"""
@@ -453,18 +466,19 @@ cdef class Interval:
             elif ftype == <string>"vcf":
                 self._bed.fields[2] = _cppstr(value)
             else:
-                self._bed.name = _cppstr(value)
-                self._bed.fields[3] = _cppstr(value)
+                val = _cppstr(value)
+                self._bed.name = val
+                _set_bed_field(self._bed, 3, val)
 
     property score:
         def __get__(self):
             return _pystr(self._bed.score)
 
         def __set__(self, value):
-            value = _cppstr(value)
-            self._bed.score = value
+            cdef string val = _cppstr(value)
+            self._bed.score = val
             idx = LOOKUPS[self.file_type]["score"]
-            self._bed.fields[idx] = value
+            _set_bed_field(self._bed, idx, val)
 
     property file_type:
         "bed/vcf/gff"
@@ -517,10 +531,10 @@ cdef class Interval:
 
         if isinstance(key, (int, long)):
             nfields = self._bed.fields.size()
-            if key >= nfields:
-                raise IndexError('field index out of range')
-            elif key < 0:
+            if key < 0:
                 key = nfields + key
+            if key < 0 or key >= nfields:
+                raise IndexError('field index out of range')
             return _pystr(self._bed.fields.at(key))
         elif isinstance(key, slice):
             indices = key.indices(self._bed.fields.size())
@@ -539,14 +553,14 @@ cdef class Interval:
     def __setitem__(self, object key, object value):
         if isinstance(key, (int, long)):
             nfields = self._bed.fields.size()
-            if key >= nfields:
-                raise IndexError('field index out of range')
-            elif key < 0:
+            if key < 0:
                 key = nfields + key
+            if key < 0 or key >= nfields:
+                raise IndexError('field index out of range')
             self._bed.fields[key] = _cppstr(value)
 
             ft = _pystr(self._bed.file_type)
-            if key in LOOKUPS[ft]:
+            if ft in LOOKUPS and key in LOOKUPS[ft]:
                 setattr(self, LOOKUPS[ft][key], value)
 
         elif isinstance(key, (basestring)):
