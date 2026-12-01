@@ -612,8 +612,9 @@ class FisherOutput(object):
 
         """
         if isinstance(s, str):
-            s = open(s).read()
-        if hasattr(s, "next"):
+            with open(s) as fh:
+                s = fh.read()
+        elif hasattr(s, "next") or hasattr(s, "__next__"):
             s = "".join(i for i in s)
         table = {
             "not in -a": {"not in -b": None, "in -b": None},
@@ -658,8 +659,9 @@ class SplitOutput(object):
         from .bedtool import BedTool
 
         if isinstance(output, str):
-            output = open(output).read()
-        if hasattr(output, "next"):
+            with open(output) as fh:
+                output = fh.read()
+        elif hasattr(output, "next") or hasattr(output, "__next__"):
             output = "".join(i for i in output)
 
         #: store a copy of the output

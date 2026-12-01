@@ -1942,6 +1942,34 @@ left	right	two-tail	ratio
     ), c
 
 
+def test_stream_output_handlers(tmp_path):
+    a = pybedtools.example_bedtool("a.bed")
+    b = pybedtools.example_bedtool("b.bed")
+
+    # 1. fisher(stream=True) must match fisher(stream=False)
+    f_file = a.fisher(b, genome="hg19")
+    f_stream = a.fisher(b, genome="hg19", stream=True)
+    assert f_stream.text == f_file.text
+    assert f_stream.table == f_file.table
+    assert f_stream.two_tail == f_file.two_tail
+
+    # 2. reldist(stream=True) and reldist(detail=False) must match reldist()
+    r_file = a.reldist(b)
+    r_stream = a.reldist(b, stream=True)
+    r_detail_false = a.reldist(b, detail=False)
+    assert r_stream == r_file
+    assert r_detail_false == r_file
+
+    # 3. splitbed(stream=True) must match splitbed(stream=False)
+    p_file = str(tmp_path / "split_file")
+    p_stream = str(tmp_path / "split_stream")
+    s_file = a.splitbed(n=2, p=p_file)
+    s_stream = a.splitbed(n=2, p=p_stream, stream=True)
+    assert s_stream.counts == s_file.counts
+    assert s_stream.nbases == s_file.nbases
+    assert [str(bt) for bt in s_stream.bedtools] == [str(bt) for bt in s_file.bedtools]
+
+
 def test_zero_len_boolean():
     # regression test: with no __nonzero__ method, __len__ is used. This means
     # that `if interval` evaluates to False when length is zero.
