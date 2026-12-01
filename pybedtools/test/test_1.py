@@ -1918,6 +1918,39 @@ def test_tail():
     assert obs == expected
 
 
+def test_tail_multi_chunk_and_boundaries(tmp_path):
+    # 1. Multi-chunk tail (> 8192 bytes) on example file:
+    # previously extended `data` with overlapping chunks, returning wrong/duplicated lines.
+    rmsk = pybedtools.example_bedtool("rmsk.hg18.chr21.small.bed")
+    with open(rmsk.fn, "r") as fh:
+        all_lines = fh.readlines()
+    for n in (250, 500, 900, 1000, 1500):
+        assert rmsk.tail(n, as_string=True) == "".join(all_lines[-n:])
+
+    # 2. File between 8192 and 16384 bytes requesting more lines than fit in 8192 bytes:
+    # previously sought past BOF and raised OSError: [Errno 22] Invalid argument.
+    med_path = tmp_path / "medium.bed"
+    med_lines = [f"chr1\t{i * 100}\t{i * 100 + 50}\tfeat_{i:05d}\t0\t+\n" for i in range(400)]
+    med_path.write_text("".join(med_lines))
+    assert 8192 < med_path.stat().st_size < 16384
+    med_bt = pybedtools.BedTool(str(med_path))
+    assert med_bt.tail(300, as_string=True) == "".join(med_lines[-300:])
+
+    # 3. Exact chunk boundary: last 8192 bytes contain `n - 1` complete lines plus a
+    # truncated leading fragment. tail(n) must still return `n` complete lines.
+    with open(rmsk.fn, "rb") as fh:
+        fh.seek(-8192, 2)
+        chunk_lines = fh.read(8192).splitlines(True)
+    boundary_n = len(chunk_lines)
+    assert rmsk.tail(boundary_n, as_string=True) == "".join(all_lines[-boundary_n:])
+
+    # 4. Zero lines and empty file
+    assert rmsk.tail(0, as_string=True) == ""
+    empty_path = tmp_path / "empty.bed"
+    empty_path.write_text("")
+    assert pybedtools.BedTool(str(empty_path)).tail(10, as_string=True) == ""
+
+
 def test_fisher():
     a = pybedtools.example_bedtool("a.bed")
     b = pybedtools.example_bedtool("b.bed")
