@@ -393,6 +393,66 @@ def test_missing_files():
         crashes()
 
 
+def test_issue_83_setter_extends_bed_fields():
+    # BED3: setting name, score, or strand must extend fields instead of
+    # writing out-of-bounds into the C++ fields vector.
+    b3_name = pybedtools.BedTool("chr1 10 20", from_string=True)[0]
+    b3_name.name = "gene1"
+    assert b3_name.name == "gene1"
+    assert b3_name.fields == ["chr1", "10", "20", "gene1"]
+    assert str(b3_name) == "chr1\t10\t20\tgene1\n"
+
+    b3_score = pybedtools.BedTool("chr1 10 20", from_string=True)[0]
+    b3_score.score = "100"
+    assert b3_score.score == "100"
+    assert b3_score.fields == ["chr1", "10", "20", ".", "100"]
+    assert str(b3_score) == "chr1\t10\t20\t.\t100\n"
+
+    b3_strand = pybedtools.BedTool("chr1 10 20", from_string=True)[0]
+    b3_strand.strand = "+"
+    assert b3_strand.strand == "+"
+    assert b3_strand.fields == ["chr1", "10", "20", ".", ".", "+"]
+    assert str(b3_strand) == "chr1\t10\t20\t.\t.\t+\n"
+
+    # BED4 (Issue #83 reproducer): moving name into score then renaming
+    b4 = pybedtools.BedTool("chr3L 500 600 11.11", from_string=True)[0]
+    b4.score = b4.name
+    b4.name = "GSM_1"
+    assert b4.fields == ["chr3L", "500", "600", "GSM_1", "11.11"]
+    assert str(b4) == "chr3L\t500\t600\tGSM_1\t11.11\n"
+
+    # BED5: setting strand extends to BED6
+    b5 = pybedtools.BedTool("chr1 10 20 feat1 50", from_string=True)[0]
+    b5.strand = "-"
+    assert b5.fields == ["chr1", "10", "20", "feat1", "50", "-"]
+    assert str(b5) == "chr1\t10\t20\tfeat1\t50\t-\n"
+
+    # IntervalFile-sourced BED3 keeps attributes in sync with padded fields
+    ivf = next(iter(pybedtools.BedTool("chr1 10 20", from_string=True).as_intervalfile()))
+    ivf.strand = "+"
+    assert ivf.name == "."
+    assert ivf.score == "."
+    assert ivf.strand == "+"
+    assert ivf.fields == ["chr1", "10", "20", ".", ".", "+"]
+
+    # Setting BED name via index keeps .name in sync; GFF .score works
+    b6 = pybedtools.BedTool("chr1 10 20 old 5 +", from_string=True)[0]
+    b6[3] = "new"
+    assert b6.name == "new"
+    assert b6.fields[3] == "new"
+
+    gff = pybedtools.example_bedtool("d.gff")[0]
+    gff.score = "42"
+    assert gff.score == "42"
+    assert gff.fields[5] == "42"
+
+    # Out-of-range negative indexing raises IndexError, same as positive
+    with pytest.raises(IndexError):
+        _ = b3_name[-10]
+    with pytest.raises(IndexError):
+        b3_name[-10] = "bad"
+
+
 if __name__ == "__main__":
     unittest.main()
     pybedtools.cleanup(remove_all=True)
