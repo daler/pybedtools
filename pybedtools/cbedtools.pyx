@@ -429,7 +429,7 @@ cdef class Interval:
                     value = "%s:%i" % (self.chrom, self.start)
                 else:
                     value = _pystr(s)
-            elif ftype == <string>"bed":
+            elif ftype == <string>"bed" or ftype == <string>"sam":
                 value = _pystr(self._bed.name)
 
             return value
@@ -644,9 +644,9 @@ cpdef Interval create_interval_from_list(list fields):
             chrom,
             start,
             stop,
-            strand,
             name,
             score,
+            strand,
             list_to_vector(fields))
         pyb.file_type = _cppstr('sam')
 
