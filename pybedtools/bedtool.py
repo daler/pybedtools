@@ -3798,25 +3798,26 @@ class BedTool(object):
                 "tail() not implemented for non-file-based "
                 "BedTool objects.  Please use saveas() first."
             )
-        bufsize = 8192
-        offset = bufsize
-        f = open(self.fn, "rb")
-
-        # whence=2 arg means relative to end (i.e., go to the end)
-        f.seek(0, 2)
-        file_size = f.tell()
-        data = []
-        while True:
-            if file_size < bufsize:
-                offset = file_size
-            f.seek(-offset, 2)
-            chunk = f.read(offset)
-            data.extend(chunk.splitlines(True))
-            if len(data) >= lines or offset == file_size:
-                break
-            offset += bufsize
-
-        result = "".join([i.decode() for i in data[-lines:]])
+        if lines <= 0:
+            result = ""
+        else:
+            bufsize = 8192
+            with open(self.fn, "rb") as f:
+                # whence=2 arg means relative to end (i.e., go to the end)
+                f.seek(0, 2)
+                file_size = f.tell()
+                offset = min(bufsize, file_size)
+                while True:
+                    f.seek(-offset, 2)
+                    chunk = f.read(offset)
+                    data = chunk.splitlines(True)
+                    # Require strictly more than `lines` entries unless we
+                    # reached the start of the file, since data[0] may be a
+                    # partial line split across the chunk boundary.
+                    if len(data) > lines or offset == file_size:
+                        break
+                    offset = min(offset * 2, file_size)
+            result = "".join([i.decode() for i in data[-lines:]])
         if as_string:
             return result
         else:
