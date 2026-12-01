@@ -492,6 +492,96 @@ def test_introns():
     assert len(bi) == int(bfeat[9]) - 1, (len(bi), len(b))
 
 
+def test_introns_utrs_and_bin_boundary():
+    import subprocess
+
+    # 1. Multi-exon + strand gene with both 5' and 3' UTRs:
+    # previously dropped the first intron (300-500) due to if/elif chaining.
+    gff_plus = pybedtools.BedTool(
+        "\n".join(
+            [
+                "chr1\tsrc\tgene\t101\t1000\t.\t+\t.\tID=g1",
+                "chr1\tsrc\texon\t201\t300\t.\t+\t.\tID=e1;Parent=g1",
+                "chr1\tsrc\texon\t501\t700\t.\t+\t.\tID=e2;Parent=g1",
+            ]
+        ),
+        from_string=True,
+    )
+    res_plus = list(gff_plus.introns())
+    assert [(f.chrom, f.start, f.end, f.name, f.score, f.strand) for f in res_plus] == [
+        ("chr1", 100, 200, "g1", "utr5", "+"),
+        ("chr1", 300, 500, "g1", "intron", "+"),
+        ("chr1", 700, 1000, "g1", "utr3", "+"),
+    ]
+
+    # Verify coordinates match independent bedtools subtract oracle
+    genes_bed = pybedtools.BedTool("chr1\t100\t1000\tg1\t0\t+", from_string=True)
+    exons_bed = pybedtools.BedTool(
+        "chr1\t200\t300\te1\t0\t+\nchr1\t500\t700\te2\t0\t+", from_string=True
+    )
+    oracle = subprocess.check_output(
+        ["bedtools", "subtract", "-a", genes_bed.fn, "-b", exons_bed.fn, "-s"],
+        text=True,
+    ).splitlines()
+    oracle_coords = [(l.split("\t")[0], int(l.split("\t")[1]), int(l.split("\t")[2])) for l in oracle]
+    assert [(f.chrom, f.start, f.end) for f in res_plus] == oracle_coords
+
+    # 2. Multi-exon - strand gene with both UTRs
+    gff_minus = pybedtools.BedTool(
+        "\n".join(
+            [
+                "chr1\tsrc\tgene\t101\t1000\t.\t-\t.\tID=g2",
+                "chr1\tsrc\texon\t201\t300\t.\t-\t.\tID=e1;Parent=g2",
+                "chr1\tsrc\texon\t501\t700\t.\t-\t.\tID=e2;Parent=g2",
+            ]
+        ),
+        from_string=True,
+    )
+    res_minus = list(gff_minus.introns())
+    assert [(f.chrom, f.start, f.end, f.name, f.score, f.strand) for f in res_minus] == [
+        ("chr1", 100, 200, "g2", "utr3", "-"),
+        ("chr1", 300, 500, "g2", "intron", "-"),
+        ("chr1", 700, 1000, "g2", "utr5", "-"),
+    ]
+
+    # 3. Single-exon gene with both 5' and 3' UTRs:
+    # previously dropped the 3' UTR due to if/elif chaining.
+    gff_single = pybedtools.BedTool(
+        "\n".join(
+            [
+                "chr1\tsrc\tgene\t101\t1000\t.\t+\t.\tID=g3",
+                "chr1\tsrc\texon\t301\t600\t.\t+\t.\tID=e1;Parent=g3",
+            ]
+        ),
+        from_string=True,
+    )
+    res_single = list(gff_single.introns())
+    assert [(f.chrom, f.start, f.end, f.name, f.score, f.strand) for f in res_single] == [
+        ("chr1", 100, 300, "g3", "utr5", "+"),
+        ("chr1", 600, 1000, "g3", "utr3", "+"),
+    ]
+
+    # 4. Gene spanning the 128 kb UCSC bin boundary (131072 = 2**17):
+    # IntervalFile.search() returns exons in bin order rather than genomic order,
+    # which previously produced inverted intervals (start > end).
+    gff_bin = pybedtools.BedTool(
+        "\n".join(
+            [
+                "chr1\tsrc\tgene\t120001\t136000\t.\t+\t.\tID=gbin",
+                "chr1\tsrc\texon\t120001\t121000\t.\t+\t.\tID=e1;Parent=gbin",
+                "chr1\tsrc\texon\t130001\t132000\t.\t+\t.\tID=e2;Parent=gbin",
+                "chr1\tsrc\texon\t135001\t136000\t.\t+\t.\tID=e3;Parent=gbin",
+            ]
+        ),
+        from_string=True,
+    )
+    res_bin = list(gff_bin.introns())
+    assert [(f.chrom, f.start, f.end, f.name, f.score, f.strand) for f in res_bin] == [
+        ("chr1", 121000, 130000, "gbin", "intron", "+"),
+        ("chr1", 132000, 135000, "gbin", "intron", "+"),
+    ]
+
+
 def test_slop():
     """
     Calling slop with no genome should raise ValueError
