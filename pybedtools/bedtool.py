@@ -1075,15 +1075,18 @@ class BedTool(object):
             for g in gene_iter:
                 # search finds all, but we just want the ones that completely
                 # overlap this gene.
-                exons = [
-                    e
-                    for e in exon_intervals.search(g, same_strand=True)
-                    if e.start >= g.start and e.end <= g.end
-                ]
+                exons = sorted(
+                    (
+                        e
+                        for e in exon_intervals.search(g, same_strand=True)
+                        if e.start >= g.start and e.end <= g.end
+                    ),
+                    key=lambda e: (e.start, e.end),
+                )
 
                 for i, exon_instance in enumerate(exons):
                     exon_instance: pybedtools.Interval
-                    # 5' utr between gene start and first intron
+                    # 5' utr between gene start and first exon
                     if i == 0 and exon_instance.start > g.start:
                         utr = {"+": "utr5", "-": "utr3"}[g.strand]
                         print(
@@ -1091,19 +1094,20 @@ class BedTool(object):
                             % (g.chrom, g.start, exon_instance.start, g.name, utr, g.strand),
                             file=fh,
                         )
-                    elif i == len(exons) - 1 and exon_instance.end < g.end:
+                    if i != len(exons) - 1:
+                        istart = exon_instance.end
+                        iend = exons[i + 1].start
+                        if iend > istart:
+                            print(
+                                "%s\t%i\t%i\t%s\tintron\t%s"
+                                % (g.chrom, istart, iend, g.name, g.strand),
+                                file=fh,
+                            )
+                    if i == len(exons) - 1 and exon_instance.end < g.end:
                         utr = {"+": "utr3", "-": "utr5"}[g.strand]
                         print(
                             "%s\t%i\t%i\t%s\t%s\t%s"
                             % (g.chrom, exon_instance.end, g.end, g.name, utr, g.strand),
-                            file=fh,
-                        )
-                    elif i != len(exons) - 1:
-                        istart = exon_instance.end
-                        iend = exons[i + 1].start
-                        print(
-                            "%s\t%i\t%i\t%s\tintron\t%s"
-                            % (g.chrom, istart, iend, g.name, g.strand),
                             file=fh,
                         )
         return BedTool(fh.name)
