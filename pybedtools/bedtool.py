@@ -82,21 +82,29 @@ def _reldist_output_handler(s, **kwargs):
     If not -detail, then the results are a table, in which case here we parse
     into a dict for convenience.
     """
-    if "detail" in kwargs:
+    if kwargs.get("detail"):
         return BedTool(s)
     if isinstance(s, str):
-        iterable = open(s)
-    if hasattr(s, "next"):
+        fh = open(s)
+        iterable = fh
+    elif hasattr(s, "next") or hasattr(s, "__next__"):
+        fh = None
         iterable = s
-    header = next(iterable).split()
-    results = {}
-    for h in header:
-        results[h] = []
-    for i in iterable:
-        reldist, count, total, fraction = i.split()
-        data = [float(reldist), int(count), int(total), float(fraction)]
-        for h, d in zip(header, data):
-            results[h].append(d)
+    else:
+        raise ValueError("Unexpected object %r" % s)
+    try:
+        header = next(iterable).split()
+        results = {}
+        for h in header:
+            results[h] = []
+        for i in iterable:
+            reldist, count, total, fraction = i.split()
+            data = [float(reldist), int(count), int(total), float(fraction)]
+            for h, d in zip(header, data):
+                results[h].append(d)
+    finally:
+        if fh is not None:
+            fh.close()
     return results
 
 
