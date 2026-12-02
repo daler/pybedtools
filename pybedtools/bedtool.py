@@ -9,6 +9,7 @@ import sys
 import random
 import string
 import pprint
+from contextlib import ExitStack
 from itertools import islice
 from multiprocessing import Pool
 import gzip
@@ -3165,27 +3166,26 @@ class BedTool(object):
 
         """
         if processes is not None:
-            p = Pool(processes)
             iterations_each = [iterations // processes] * processes
             iterations_each[-1] += iterations % processes
-            results = [
-                p.apply_async(
-                    _call_randomintersect,
-                    (self, other, it),
-                    dict(
-                        intersect_kwargs=intersect_kwargs,
-                        shuffle_kwargs=shuffle_kwargs,
-                        debug=debug,
-                        report_iterations=report_iterations,
-                        _orig_processes=processes,
-                    ),
-                )
-                for it in iterations_each
-            ]
-            for r in results:
-                for value in r.get():
-                    yield value
-            raise StopIteration
+            with Pool(processes) as pool:
+                results = [
+                    pool.apply_async(
+                        _call_randomintersect,
+                        (self, other, count),
+                        dict(
+                            intersect_kwargs=intersect_kwargs,
+                            shuffle_kwargs=shuffle_kwargs,
+                            debug=debug,
+                            report_iterations=report_iterations,
+                            _orig_processes=processes,
+                        ),
+                    )
+                    for count in iterations_each
+                ]
+                for result in results:
+                    yield from result.get()
+            return
 
         if shuffle_kwargs is None:
             shuffle_kwargs = {}
@@ -3211,26 +3211,16 @@ class BedTool(object):
                 sys.stderr.write(msg)
                 sys.stderr.flush()
 
-            # Re-sort if sorted=True in kwargs
-            if resort:
-                tmp0 = self.shuffle(**shuffle_kwargs)
-                tmp = tmp0.sort()
-            else:
-                tmp = self.shuffle(**shuffle_kwargs)
+            with ExitStack() as cleanup:
+                shuffled = self.shuffle(**shuffle_kwargs)
+                cleanup.callback(helpers.close_or_delete, shuffled)
+                if resort:
+                    shuffled = shuffled.sort()
+                    cleanup.callback(helpers.close_or_delete, shuffled)
 
-            tmp2 = tmp.intersect(other, stream=True, **intersect_kwargs)
-
-            yield len(tmp2)
-
-            # Close the open stdouts from subprocess.Popen calls.  Note: doing
-            # this in self.__del__ doesn't fix the open file limit bug; it
-            # needs to be done here.
-            # if resort:
-            #     tmp0.fn.close()
-            # tmp.fn.close()
-            tmp2.fn.close()
-            del tmp
-            del tmp2
+                overlap = shuffled.intersect(other, stream=True, **intersect_kwargs)
+                cleanup.callback(overlap.fn.close)
+                yield len(overlap)
 
     @_log_to_history
     def cat(self, *others: Iterable[str|Path|BedTool], **kwargs) -> BedTool:
