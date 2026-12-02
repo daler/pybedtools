@@ -674,7 +674,7 @@ cpdef Interval create_interval_from_list(list fields):
         pyb._bed = new BED(
             _cppstr(fields[0]),
             int(fields[1]) - 1,
-            int(fields[1]),
+            int(fields[1]) - 1 + max(1, len(fields[3])),
             _cppstr(fields[2]),
             _cppstr(fields[5]),
             _cppstr('.'),
