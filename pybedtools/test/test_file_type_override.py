@@ -1,5 +1,6 @@
 import gzip
 
+import pysam
 import pytest
 
 from pybedtools import BedTool
@@ -39,12 +40,33 @@ def test_file_type_override_preserves_intersection_fields(tmp_path, storage):
 
 
 def test_file_type_override_reset():
-    intervals = BedTool("read\t0\t1\t10\t60\t5M\t*\t0\t0\tAAAAA\tIIIII\n", from_string=True)
+    fields = "read\t0\t1\t10\t60\t5M\t*\t0\t0\tAAAAA\tIIIII"
+    intervals = BedTool(fields + "\n", from_string=True)
     assert intervals.file_type == "sam"
+    # The numeric reference name also permits parsing the start/end as BED.
+    intervals.file_type = "sam"
+    feature = next(iter(intervals))
+    assert feature.fields == fields.split("\t")
+    assert (feature.start, feature.end) == (9, 14)
     intervals.file_type = "bed"
-    assert next(iter(intervals)).file_type == "bed"
+    feature = next(iter(intervals))
+    assert feature.file_type == "bed"
+    assert (feature.start, feature.end) == (0, 1)
     intervals.file_type = None
     assert intervals.file_type == "sam"
+
+
+def test_file_type_override_rejects_binary_bam(tmp_path):
+    path = tmp_path / "toy.bam"
+    header = {"SQ": [{"SN": "synthetic", "LN": 42}]}
+    with pysam.AlignmentFile(str(path), "wb", header=header):
+        pass
+
+    intervals = BedTool(str(path))
+    assert intervals.file_type == "bam"
+    with pytest.raises(ValueError, match="BAM BedTool"):
+        intervals.file_type = "bed"
+    assert intervals.file_type == "bam"
 
 
 @pytest.mark.parametrize("invalid", ["unknown", "bam", "empty"])
