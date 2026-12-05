@@ -629,6 +629,7 @@ class BedTool(object):
         _tags[tag] = self
         self._hascounts = False
         self._file_type = None
+        self._file_type_override = None
         self.seqfn = None
         self.fastq = None
         self.igv_script = None
@@ -1124,10 +1125,15 @@ class BedTool(object):
         Return the type of the current file.  One of ('bed','vcf','gff', 'bam',
         'sam', 'empty').
 
+        Assign 'bed', 'vcf', 'gff', or 'sam' to parse textual records on this
+        BedTool using that format. Assign None to restore automatic detection.
+
         >>> a = pybedtools.example_bedtool('a.bed')
         >>> print(a.file_type)
         bed
         """
+        if self._file_type_override is not None:
+            return self._file_type_override
         if not isinstance(self.fn, str):
             raise ValueError(
                 "Checking file_type not supported for "
@@ -1143,6 +1149,15 @@ class BedTool(object):
                 self._file_type = "empty"
 
         return self._file_type
+
+    @file_type.setter
+    def file_type(self, value: Optional[FileType]) -> None:
+        if value is not None:
+            if value not in ("bed", "vcf", "gff", "sam"):
+                raise ValueError("file_type must be 'bed', 'vcf', 'gff', 'sam', or None")
+            if self._isbam:
+                raise ValueError("Cannot override file_type for a BAM BedTool")
+        self._file_type_override = value
 
     def cut(self, indexes: list[int], stream: bool = False) -> BedTool:
         """
@@ -1205,14 +1220,14 @@ class BedTool(object):
             if not os.path.exists(self.fn):
                 raise BedToolsFileError("{0} does not exist".format(self.fn))
             if isGZIP(self.fn):
-                return IntervalIterator(gzip.open(self.fn, "rt"))
+                return IntervalIterator(gzip.open(self.fn, "rt"), self._file_type_override)
             else:
-                return IntervalIterator(open(self.fn, "r"))
+                return IntervalIterator(open(self.fn, "r"), self._file_type_override)
         # Any other kind of input (streaming string from stdout; iterable of
         # Intervals, iterable of (chrom, start, stop) tuples, etc are handled
         # appropriately by IntervalIterator.
         else:
-            return IntervalIterator(self.fn)
+            return IntervalIterator(self.fn, self._file_type_override)
 
     @property
     def intervals(self):

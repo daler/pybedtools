@@ -576,7 +576,10 @@ cdef isdigit(s):
     return s.isdigit()
 
 
-cpdef Interval create_interval_from_list(list fields):
+cdef dict _min_fields = {"bed": 3, "vcf": 8, "gff": 9, "sam": 11}
+
+
+cpdef Interval create_interval_from_list(list fields, str file_type=None):
     """
     Create an Interval object from a list of strings.
 
@@ -584,8 +587,9 @@ cpdef Interval create_interval_from_list(list fields):
 
         create_interval_from_list(fields)
 
-    Given the list of strings, `fields`, automatically detects the format (BED,
-    GFF, VCF, SAM) and creates a new Interval object.
+    Given the list of strings, `fields`, creates a new Interval object with the
+    requested `file_type` ('bed', 'gff', 'vcf', or 'sam'). If `file_type` is
+    None, the format is detected automatically.
 
     `fields` is a list with an arbitrary number of items (it can be quite long,
     say after a -wao intersection of a BED12 and a GFF), however, the first
@@ -602,22 +606,31 @@ cpdef Interval create_interval_from_list(list fields):
 
     """
 
-    # TODO: this function is used a lot, and is doing a bit of work. We should
-    # have an optimized version that is directly provided the filetype.
+    if file_type is None:
+        if (
+            len(fields) >= 11
+            and isdigit(fields[1])
+            and isdigit(fields[3])
+            and isdigit(fields[4])
+            and fields[5] not in ['.', '+', '-']
+        ):
+            file_type = 'sam'
+        elif isdigit(fields[1]) and isdigit(fields[2]):
+            file_type = 'bed'
+        elif isdigit(fields[1]) and not isdigit(fields[3]) and len(fields) >= 8:
+            file_type = 'vcf'
+        elif len(fields) >= 9 and isdigit(fields[3]) and isdigit(fields[4]):
+            file_type = 'gff'
+        else:
+            raise MalformedBedLineError('Unable to detect format from %s' % fields)
+    elif file_type not in _min_fields:
+        raise ValueError('Unsupported file_type: %r' % file_type)
+    elif len(fields) < _min_fields[file_type]:
+        raise MalformedBedLineError('Too few fields for %s: %s' % (file_type, fields))
 
     cdef Interval pyb = Interval.__new__(Interval)
     orig_fields = fields[:]
-    # BED -- though a VCF will be detected as BED if its 2nd field, id, is a
-    # digit
-
-    # SAM
-    if (
-        (len(fields) >= 11)
-        and isdigit(fields[1])
-        and isdigit(fields[3])
-        and isdigit(fields[4])
-        and (fields[5] not in ['.', '+', '-'])
-    ):
+    if file_type == 'sam':
         # TODO: what should the stop position be?  Here, it's just the start
         # plus the length of the sequence, but perhaps this should eventually
         # do CIGAR string parsing.
@@ -651,7 +664,7 @@ cpdef Interval create_interval_from_list(list fields):
         pyb.file_type = _cppstr('sam')
 
 
-    elif isdigit(fields[1]) and isdigit(fields[2]):
+    elif file_type == 'bed':
         # if it's too short, just add some empty fields.
         if len(fields) < 7:
             fields.extend([".".encode('UTF-8')] * (6 - len(fields)))
@@ -670,7 +683,7 @@ cpdef Interval create_interval_from_list(list fields):
         pyb.file_type = _cppstr('bed')
 
     # VCF
-    elif isdigit(fields[1]) and not isdigit(fields[3]) and len(fields) >= 8:
+    elif file_type == 'vcf':
         pyb._bed = new BED(
             _cppstr(fields[0]),
             int(fields[1]) - 1,
@@ -683,7 +696,7 @@ cpdef Interval create_interval_from_list(list fields):
 
 
     # GFF
-    elif len(fields) >= 9 and isdigit(fields[3]) and isdigit(fields[4]):
+    else:
         pyb._bed = new BED(
             _cppstr(fields[0]),
             int(fields[3])-1, int(fields[4]),
@@ -692,8 +705,6 @@ cpdef Interval create_interval_from_list(list fields):
             _cppstr(fields[6]),
             list_to_vector(fields[7:]))
         pyb.file_type = _cppstr('gff')
-    else:
-        raise MalformedBedLineError('Unable to detect format from %s' % fields)
 
     if pyb.start > pyb.end:
         raise MalformedBedLineError("Start is greater than stop")
@@ -729,8 +740,10 @@ def overlap(int s1, int s2, int e1, int e2):
 cdef class IntervalIterator:
     cdef object stream
     cdef int _itemtype
-    def __init__(self, stream):
+    cdef str _file_type
+    def __init__(self, stream, file_type=None):
         self.stream = stream
+        self._file_type = file_type
 
         # For speed, check int rather than call isinstance().
         # -1 is unset, 0 assumes list/tuple/iterable, and 1 is a string.
@@ -787,7 +800,7 @@ cdef class IntervalIterator:
 
         # TODO: optimization: create_interval_from_list should have a version
         # that accepts C++ string instances
-        return create_interval_from_list(fields)
+        return create_interval_from_list(fields, self._file_type)
 
 
 
