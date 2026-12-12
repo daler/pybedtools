@@ -1,5 +1,9 @@
+from contextlib import closing
+from itertools import islice
+
 import pybedtools
 import gzip
+import multiprocessing
 import os
 import shutil
 import subprocess
@@ -933,3 +937,35 @@ def test_issue_405():
     a = pybedtools.BedTool(a)
     a.cat(b)
 
+
+@pytest.mark.parametrize(
+    "sorted_intersection,keep_tempfiles", [(False, False), (True, False), (False, True)]
+)
+def test_issue_67(tmp_path, monkeypatch, sorted_intersection, keep_tempfiles):
+    monkeypatch.setattr(
+        pybedtools.bedtool, "Pool", multiprocessing.get_context("spawn").Pool
+    )
+    monkeypatch.setattr(pybedtools.settings, "KEEP_TEMPFILES", keep_tempfiles)
+    for variable in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(variable, str(tmp_path))
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    a = pybedtools.BedTool("chr1 10 20\n", from_string=True).set_chromsizes(
+        {"chr1": (0, 1000)}
+    )
+    b = pybedtools.BedTool("chr1 0 1000\n", from_string=True)
+    parent_files = set(tmp_path.iterdir())
+
+    results = a.randomintersection(
+        b,
+        iterations=4,
+        processes=2,
+        intersect_kwargs={"sorted": sorted_intersection},
+        shuffle_kwargs={"seed": 2},
+    )
+    # Isolate file cleanup from the generator completion issue in #377.
+    with closing(results):
+        assert list(islice(results, 4)) == [1, 1, 1, 1]
+
+    remaining = set(tmp_path.iterdir())
+    assert parent_files <= remaining
+    assert len(remaining - parent_files) == (8 if keep_tempfiles else 0)
