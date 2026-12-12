@@ -511,23 +511,39 @@ def _call_randomintersect(
     report_iterations,
     debug,
     _orig_processes,
+    keep_tempfiles,
 ):
     """
     Helper function that list-ifies the output from randomintersection, s.t.
     it can be pickled across a multiprocess Pool.
     """
-    return list(
-        _self.randomintersection(
-            other,
-            iterations,
-            intersect_kwargs=intersect_kwargs,
-            shuffle_kwargs=shuffle_kwargs,
-            report_iterations=report_iterations,
-            debug=False,
-            processes=None,
-            _orig_processes=_orig_processes,
+    # Worker temp files are invisible to cleanup in the parent process.
+    first_tempfile = len(filenames.TEMPFILES)
+    try:
+        return list(
+            _self.randomintersection(
+                other,
+                iterations,
+                intersect_kwargs=intersect_kwargs,
+                shuffle_kwargs=shuffle_kwargs,
+                report_iterations=report_iterations,
+                debug=False,
+                processes=None,
+                _orig_processes=_orig_processes,
+            )
         )
-    )
+    finally:
+        if not keep_tempfiles:
+            for filename in filenames.TEMPFILES[first_tempfile:]:
+                try:
+                    os.unlink(filename)
+                except FileNotFoundError:
+                    pass
+                except OSError as error:
+                    logger.warning(
+                        "Could not remove temporary file %s: %s", filename, error
+                    )
+        del filenames.TEMPFILES[first_tempfile:]
 
 
 def close_or_delete(*args):

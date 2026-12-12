@@ -3178,6 +3178,7 @@ class BedTool(object):
                         debug=debug,
                         report_iterations=report_iterations,
                         _orig_processes=processes,
+                        keep_tempfiles=settings.KEEP_TEMPFILES,
                     ),
                 )
                 for it in iterations_each
