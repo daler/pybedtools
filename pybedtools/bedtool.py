@@ -12,7 +12,7 @@ import pprint
 from itertools import islice
 from multiprocessing import Pool
 import gzip
-from typing import Any, Callable, Iterable, Iterator, Literal, Optional, TYPE_CHECKING, cast
+from typing import Any, Callable, IO, Iterable, Iterator, Literal, Optional, TYPE_CHECKING, cast
 import pysam
 from warnings import warn
 import pathlib
@@ -639,7 +639,7 @@ class BedTool(object):
     def from_dataframe(
         cls,
         df: pd.DataFrame,
-        outfile: Optional[str] =None,
+        outfile: Optional[str | os.PathLike[str] | IO[Any]] = None,
         sep: str ="\t",
         header: bool =False,
         na_rep:str =".",
@@ -650,8 +650,8 @@ class BedTool(object):
         Creates a BedTool from a pandas.DataFrame.
 
         If `outfile` is None, a temporary file will be used. Otherwise it can
-        be a specific filename or an open file handle. Additional kwargs will
-        be passed to `pandas.DataFrame.to_csv`.
+        be a filename, a path-like object, or an open file handle. Additional
+        kwargs will be passed to `pandas.DataFrame.to_csv`.
 
         The fields of the resulting BedTool will match the order of columns in
         the dataframe.
@@ -666,8 +666,8 @@ class BedTool(object):
         default_kwargs.update(kwargs)
         df.to_csv(outfile, **default_kwargs)
 
-        if isinstance(outfile, str):
-            fn = outfile
+        if isinstance(outfile, (str, os.PathLike)):
+            fn = os.fspath(outfile)
         else:
             try:
                 fn = outfile.name

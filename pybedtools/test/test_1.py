@@ -1796,6 +1796,22 @@ def test_empty_overloaded_ops():
     assert (b - b) == b
 
 
+def test_from_dataframe_keeps_outfile_directory(tmp_path, monkeypatch):
+    import pandas as pd
+
+    monkeypatch.chdir(tmp_path)
+    Path("result.bed").write_text("chr2\t10\t20\n")
+    out = tmp_path / "nested" / "result.bed"
+    out.parent.mkdir()
+    df = pd.DataFrame([["chr1", 1, 5]])
+
+    result = pybedtools.BedTool.from_dataframe(df, outfile=out)
+
+    assert Path(result.fn) == out
+    assert str(result) == "chr1\t1\t5\n"
+    assert Path("result.bed").read_text() == "chr2\t10\t20\n"
+
+
 def test_to_dataframe():
     def fix_dataframe(df):
         return "".join(df.splitlines(True)[1:])
