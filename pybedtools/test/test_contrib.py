@@ -3,6 +3,7 @@ tests for contrib module
 """
 import sys
 import os
+import pytest
 import pybedtools
 from pybedtools import Interval
 
@@ -234,3 +235,40 @@ def test_venn_maker_3way_1empty():
     except ValueError:
         print("R not installed, skipping test")
         # os.unlink('t.tiff')
+
+
+def test_configured_bedtools_demo_yaml_safe_load(tmp_path):
+    pytest.importorskip("matplotlib")
+    yaml = pytest.importorskip("yaml")
+    from pybedtools.contrib.plotting import ConfiguredBedToolsDemo
+
+    conf_file = pybedtools.example_filename("democonfig.yaml")
+    data_path = pybedtools.example_filename("")
+    demo = ConfiguredBedToolsDemo(
+        conf_file, method="intersect", method_kwargs={}, data_path=data_path
+    )
+    expected = pybedtools.example_bedtool("a.bed").intersect(
+        pybedtools.example_bedtool("b.bed")
+    )
+    assert demo.figsize == [11, 2]
+    assert demo.title_kwargs == {"size": 10}
+    assert demo.subplots_adjust == {"top": 0.8}
+    assert len(demo.config) == 3
+    assert str(demo.result) == str(expected)
+
+    for bad_key in ("method", "method_kwargs"):
+        bad_cfg = tmp_path / f"bad_{bad_key}.yaml"
+        bad_cfg.write_text(f"{bad_key}: intersect\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="cannot be provided in the YAML config"):
+            ConfiguredBedToolsDemo(bad_cfg, method="intersect", method_kwargs={})
+
+    for name, body in (("empty.yaml", ""), ("list.yaml", "- a.bed\n")):
+        non_map = tmp_path / name
+        non_map.write_text(body, encoding="utf-8")
+        with pytest.raises(ValueError, match="mapping"):
+            ConfiguredBedToolsDemo(non_map, method="intersect", method_kwargs={})
+
+    unsafe_cfg = tmp_path / "unsafe.yaml"
+    unsafe_cfg.write_text("!!python/object/apply:os.system ['echo hi']\n", encoding="utf-8")
+    with pytest.raises(yaml.YAMLError):
+        ConfiguredBedToolsDemo(unsafe_cfg, method="intersect", method_kwargs={})
