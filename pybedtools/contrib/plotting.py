@@ -523,7 +523,10 @@ class ConfiguredBedToolsDemo(BedToolsDemo):
         """
         import yaml
 
-        conf = yaml.load(open(yaml_config))
+        with open(yaml_config, encoding="utf-8") as fh:
+            conf = yaml.safe_load(fh)
+        if not isinstance(conf, dict):
+            raise ValueError("YAML config must contain a mapping")
 
         disallowed = ["method", "method_kwargs"]
         for dis in disallowed:
